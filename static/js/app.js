@@ -650,18 +650,30 @@ async function applyServerFilters() {
 
     container.innerHTML = `
         <table class="data-table">
+            <colgroup>
+                <col class="server-col-toggle">
+                <col class="server-col-status">
+                <col>
+                <col>
+                <col class="server-col-address">
+                <col class="server-col-dc">
+                <col class="server-col-env">
+                <col class="server-col-os">
+                <col class="server-col-exporters">
+                <col class="server-col-registration">
+            </colgroup>
             <thead>
                 <tr>
-                    <th style="width:32px"></th>
-                    <th style="width:40px">Статус</th>
-                    <th style="width:18%">Сервер</th>
-                    <th style="width:18%">ИС</th>
-                    <th style="width:12%">IP-адрес</th>
-                    <th style="width:9%">Дата-центр</th>
-                    <th style="width:8%">Среда</th>
-                    <th style="width:8%">ОС</th>
-                    <th style="width:7%">Экспортеры</th>
-                    <th style="width:200px">Регистрация в Consul</th>
+                    <th class="server-cell-toggle"></th>
+                    <th class="server-cell-status">Статус</th>
+                    <th>Сервер</th>
+                    <th>ИС</th>
+                    <th>IP-адрес</th>
+                    <th>Дата-центр</th>
+                    <th>Среда</th>
+                    <th>ОС</th>
+                    <th>Экспортеры</th>
+                    <th>Регистрация в Consul</th>
                 </tr>
             </thead>
             <tbody>
@@ -679,8 +691,8 @@ async function applyServerFilters() {
 
                     return `
                         <tr class="expandable-row" onclick="toggleRow('${rowId}', this)">
-                            <td>${chevronIcon()}</td>
-                            <td><span class="status-dot status-${overallStatus} ${overallStatus === 'critical' ? 'status-critical-pulse' : ''}"></span></td>
+                            <td class="server-cell-toggle">${chevronIcon()}</td>
+                            <td class="server-cell-status"><span class="status-dot status-${overallStatus} ${overallStatus === 'critical' ? 'status-critical-pulse' : ''}"></span></td>
                             <td class="cell-name" title="${node.Node}">${node.Node}</td>
                             <td title="${node.Meta.system_name || '-'}"><span class="badge badge-system">${node.Meta.system_name || '-'}</span></td>
                             <td class="cell-mono" title="${node.Address}">${node.Address}</td>

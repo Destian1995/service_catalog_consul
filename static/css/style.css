@@ -282,6 +282,7 @@ html:not(.role-admin) .admin-only {
 .main-content {
     flex: 1;
     margin-left: var(--sidebar-width);
+    min-width: 0;
     min-height: 100vh;
     transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -834,12 +835,28 @@ select option {
     table-layout: fixed;
 }
 
-#serversContainer .data-table {
-    min-width: 1250px;
+#serversContainer > .data-table {
+    min-width: 1100px;
 }
 
 #serversContainer {
+    max-width: 100%;
     overflow-x: auto;
+}
+
+#serversContainer .server-col-toggle { width: 36px; }
+#serversContainer .server-col-status { width: 76px; }
+#serversContainer .server-col-address { width: 134px; }
+#serversContainer .server-col-dc { width: 116px; }
+#serversContainer .server-col-env { width: 94px; }
+#serversContainer .server-col-os { width: 84px; }
+#serversContainer .server-col-exporters { width: 126px; }
+#serversContainer .server-col-registration { width: 194px; }
+
+#serversContainer .server-cell-toggle,
+#serversContainer .server-cell-status {
+    padding-inline: 8px;
+    text-align: center;
 }
 
 .data-table thead th {
