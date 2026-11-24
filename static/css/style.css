@@ -834,6 +834,14 @@ select option {
     table-layout: fixed;
 }
 
+#serversContainer .data-table {
+    min-width: 1250px;
+}
+
+#serversContainer {
+    overflow-x: auto;
+}
+
 .data-table thead th {
     font-size: 11px;
     text-transform: uppercase;

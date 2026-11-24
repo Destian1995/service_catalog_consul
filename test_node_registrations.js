@@ -1,0 +1,16 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const context = { document: { addEventListener() {} }, window: { addEventListener() {} } };
+vm.createContext(context);
+vm.runInContext(fs.readFileSync('static/js/app.js', 'utf8'), context);
+const now = Date.now();
+const fresh = { Registration: { first_seen_at: new Date(now - 3600000).toISOString(), initial_inventory: false } };
+const baseline = { Registration: { ...fresh.Registration, initial_inventory: true } };
+const old = { Registration: { first_seen_at: new Date(now - 40 * 86400000).toISOString(), initial_inventory: false } };
+const items = [fresh, baseline, old, {}].map(node => ({node}));
+assert.equal(context.registrationTime(baseline), 0);
+assert.equal(context.registrationDate({}), 'Неизвестна');
+assert.equal(context.filterRecentServers(items, '7', now).length, 1);
+assert.equal(context.filterRecentServers(items, '', now).length, 4);
+console.log('PASS: unknown baseline and recent registration filters');

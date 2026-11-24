@@ -457,6 +457,25 @@ async function drillDown(filters) {
 // Серверы — Таблица с раскрывающимися строками
 // ═══════════════════════════════════════
 
+function registrationTime(node) {
+    const registration = node.Registration;
+    if (!registration || registration.initial_inventory) return 0;
+    return Date.parse(registration.first_seen_at) || 0;
+}
+
+function registrationDate(node) {
+    const timestamp = registrationTime(node);
+    return timestamp ? '≈ ' + new Date(timestamp).toLocaleString('ru-RU') : 'Неизвестна';
+}
+
+function filterRecentServers(items, days, now = Date.now()) {
+    if (!days) return items;
+    return items.filter(item => {
+        const timestamp = registrationTime(item.node);
+        return timestamp > 0 && timestamp <= now && timestamp >= now - Number(days) * 86400000;
+    });
+}
+
 async function renderServers() {
     const el = $('#view-servers');
     el.innerHTML = LOADER;
@@ -520,6 +539,26 @@ async function renderServers() {
             <input class="filter-search" id="filterServerSearch" placeholder="Поиск серверов..."
                    value="${globalSearch}" oninput="applyServerFilters()">
             <button class="btn-reset" onclick="resetServerFilters()">Сбросить</button>
+        </div>
+        <div class="filter-bar">
+            <div class="filter-group">
+                <span class="filter-label">Добавлены</span>
+                <select class="filter-select" id="filterRegistration" onchange="applyServerFilters()">
+                    <option value="">За всё время</option>
+                    <option value="1">За сутки</option>
+                    <option value="7">За 7 дней</option>
+                    <option value="30">За 30 дней</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">Порядок</span>
+                <select class="filter-select" id="sortRegistration" onchange="applyServerFilters()">
+                    <option value="">По умолчанию</option>
+                    <option value="newest">Сначала новые</option>
+                    <option value="oldest">Сначала старые</option>
+                </select>
+            </div>
+            <span class="cell-muted">≈ — первое обнаружение каталогом (точность около минуты при непрерывной работе). Для исходных серверов дата регистрации неизвестна.</span>
         </div>
         <div class="table-wrapper" id="serversContainer"></div>
     `;
@@ -592,6 +631,16 @@ async function applyServerFilters() {
         filtered = filtered.filter(item => item.status === statusFilter);
     }
 
+    filtered = filterRecentServers(filtered, document.getElementById('filterRegistration')?.value || '');
+    const registrationSort = document.getElementById('sortRegistration')?.value;
+    if (registrationSort) {
+        filtered.sort((a, b) => {
+            const left = registrationTime(a.node), right = registrationTime(b.node);
+            if (!left || !right) return left ? -1 : right ? 1 : 0;
+            return registrationSort === 'newest' ? right - left : left - right;
+        });
+    }
+
     if (countEl) countEl.textContent = filtered.length;
 
     if (filtered.length === 0) {
@@ -612,6 +661,7 @@ async function applyServerFilters() {
                     <th style="width:8%">Среда</th>
                     <th style="width:8%">ОС</th>
                     <th style="width:7%">Экспортеры</th>
+                    <th style="width:200px">Регистрация в Consul</th>
                 </tr>
             </thead>
             <tbody>
@@ -638,9 +688,10 @@ async function applyServerFilters() {
                             <td><span class="badge badge-env">${node.Meta.environment}</span></td>
                             <td class="cell-muted">${node.Meta.os}</td>
                             <td class="cell-mono">${services.length}</td>
+                            <td title="Первое обнаружение каталогом; исходная дата регистрации в Consul недоступна">${registrationDate(node)}</td>
                         </tr>
                         <tr class="expand-content" id="${rowId}" data-host="${node.Address}" data-exporters='${JSON.stringify(services.map((s,si) => ({name:s.Service, port:s.Port, idx:si}))).replace(/'/g, "&#39;")}'>
-                            <td colspan="9">
+                            <td colspan="10">
                                 <div class="expand-body">
                                     <div class="expand-tabs">
                                         <button class="tab active" onclick="event.stopPropagation(); switchExpandTab(this, '${rowId}-overview')">Обзор</button>
@@ -670,6 +721,8 @@ async function applyServerFilters() {
                                                 <div class="info-row"><span class="info-key">Дата-центр</span><span class="info-value">${node.Datacenter}</span></div>
                                                 <div class="info-row"><span class="info-key">ИС</span><span class="info-value">${node.Meta.system_name || '-'}</span></div>
                                                 <div class="info-row"><span class="info-key">ID узла</span><span class="info-value">${node.ID}</span></div>
+                                                <div class="info-row"><span class="info-key">Регистрация в Consul</span><span class="info-value">${registrationDate(node)}</span></div>
+                                                <div class="info-row"><span class="info-key">Впервые замечен каталогом</span><span class="info-value">${node.Registration?.first_seen_at ? new Date(node.Registration.first_seen_at).toLocaleString('ru-RU') : 'Нет данных'}</span></div>
                                             </div>
                                             <div class="info-card">
                                                 <div class="info-card-title">Состояние</div>
@@ -755,7 +808,7 @@ async function applyServerFilters() {
 }
 
 function resetServerFilters() {
-    ['filterSystem', 'filterDc', 'filterEnv', 'filterOwner', 'filterServiceType', 'filterStatus', 'filterServerSearch'].forEach(id => {
+    ['filterSystem', 'filterDc', 'filterEnv', 'filterOwner', 'filterServiceType', 'filterStatus', 'filterServerSearch', 'filterRegistration', 'sortRegistration'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });

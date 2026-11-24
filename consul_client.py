@@ -144,6 +144,7 @@ class ConsulClient:
             meta = n.get("Meta") or {}
             nodes.append({
                 "ID": n.get("ID", ""),
+                "CreateIndex": n.get("CreateIndex", 0),
                 "Node": n.get("Node", ""),
                 "Address": n.get("Address", ""),
                 "Datacenter": n.get("Datacenter", self.dc_name),
@@ -165,7 +166,12 @@ class ConsulClient:
                 "_raw_meta": meta,
             })
         log.info(f"[DC:{self.dc_name}] {len(nodes)} nodes")
-        return nodes
+        from node_registrations import observe_nodes
+        try:
+            return observe_nodes(nodes, f"{self.base_url}|{self.dc_name}")
+        except Exception:
+            log.exception("Node registration history unavailable")
+            return nodes
 
     def get_node_services(self, node_name):
         raw = self._get(f"/catalog/node/{node_name}")
