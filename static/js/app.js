@@ -175,6 +175,7 @@ document.addEventListener('click', function(e) {
 async function refreshData() {
     // Clear drill-down cache on manual refresh
     Object.keys(_drillCache).forEach(k => delete _drillCache[k]);
+    if (currentView === 'servers') return applyServerFilters({ preserveExpandedRow: true });
     navigate(currentView);
 }
 
@@ -584,10 +585,13 @@ async function renderServers() {
     applyServerFilters();
 }
 
-async function applyServerFilters() {
+let serverListRequest = 0;
+
+async function applyServerFilters({ preserveExpandedRow = false } = {}) {
     const container = document.getElementById('serversContainer');
     if (!container) return;
-    container.innerHTML = LOADER;
+    const request = ++serverListRequest;
+    if (!preserveExpandedRow || !container.firstElementChild) container.innerHTML = LOADER;
 
     const dc = document.getElementById('filterDc')?.value || '';
     const env = document.getElementById('filterEnv')?.value || '';
@@ -605,15 +609,10 @@ async function applyServerFilters() {
     if (search) url += `search=${encodeURIComponent(search)}&`;
 
     const nodes = await api(url);
-    const countEl = document.getElementById('serversCount');
-
-    if (nodes.length === 0) {
-        if (countEl) countEl.textContent = 0;
-        container.innerHTML = `<div class="empty-state"><p>Серверы не найдены</p></div>`;
-        return;
-    }
+    if (request !== serverListRequest || !container.isConnected) return;
 
     const allDetails = await Promise.all(nodes.map(n => api(`/api/nodes/${n.Node}`)));
+    if (request !== serverListRequest || !container.isConnected) return;
 
     const statusFilter = document.getElementById('filterStatus')?.value || '';
 
@@ -641,12 +640,18 @@ async function applyServerFilters() {
         });
     }
 
+    const countEl = document.getElementById('serversCount');
     if (countEl) countEl.textContent = filtered.length;
 
     if (filtered.length === 0) {
         container.innerHTML = `<div class="empty-state"><p>Серверы не найдены</p></div>`;
         return;
     }
+
+    const openRow = preserveExpandedRow ? container.querySelector('.expand-content.open') : null;
+    const openNode = openRow?.dataset.node;
+    const activeTab = openRow && Array.from(openRow.querySelectorAll('.expand-tabs .tab'))
+        .findIndex(tab => tab.classList.contains('active'));
 
     container.innerHTML = `
         <table class="data-table">
@@ -687,7 +692,7 @@ async function applyServerFilters() {
                     const critCount = svcChecks.filter(c => c.Status === 'critical').length;
                     const warnCount = svcChecks.filter(c => c.Status === 'warning').length;
                     const passCount = svcChecks.filter(c => c.Status === 'passing').length;
-                    const rowId = `server-row-${i}`;
+                    const rowId = `server-row-${request}-${i}`;
 
                     return `
                         <tr class="expandable-row" onclick="toggleRow('${rowId}', this)">
@@ -702,7 +707,7 @@ async function applyServerFilters() {
                             <td class="cell-mono">${services.length}</td>
                             <td title="Первое обнаружение каталогом; исходная дата регистрации в Consul недоступна">${registrationDate(node)}</td>
                         </tr>
-                        <tr class="expand-content" id="${rowId}" data-host="${node.Address}" data-exporters='${JSON.stringify(services.map((s,si) => ({name:s.Service, port:s.Port, idx:si}))).replace(/'/g, "&#39;")}'>
+                        <tr class="expand-content" id="${rowId}" data-node="${encodeURIComponent(node.Node)}" data-host="${node.Address}" data-exporters='${JSON.stringify(services.map((s,si) => ({name:s.Service, port:s.Port, idx:si}))).replace(/'/g, "&#39;")}'>
                             <td colspan="10">
                                 <div class="expand-body">
                                     <div class="expand-tabs">
@@ -817,6 +822,16 @@ async function applyServerFilters() {
             </tbody>
         </table>
     `;
+
+    if (openNode) {
+        const row = container.querySelector(`.expand-content[data-node="${openNode}"]`);
+        if (row) {
+            toggleRow(row.id, row.previousElementSibling);
+            const tab = row.querySelectorAll('.expand-tabs .tab')[activeTab];
+            const panel = row.querySelectorAll('.expand-panel')[activeTab];
+            if (tab && panel) switchExpandTab(tab, panel.id);
+        }
+    }
 }
 
 function resetServerFilters() {
