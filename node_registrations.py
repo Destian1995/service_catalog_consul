@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def observe_nodes(nodes, source):
     path = Path(os.environ.get("CONSUL_REGISTRATIONS_DB", "data/node-registrations.sqlite3"))
     path.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).isoformat()
-    with sqlite3.connect(str(path), timeout=30) as db:
+    with closing(sqlite3.connect(path, timeout=30)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS sources (source TEXT PRIMARY KEY)")
         db.execute("""CREATE TABLE IF NOT EXISTS observations (
             source TEXT, identity TEXT, first_seen TEXT NOT NULL, baseline INTEGER NOT NULL,

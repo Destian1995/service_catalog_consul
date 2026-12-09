@@ -477,6 +477,57 @@ function filterRecentServers(items, days, now = Date.now()) {
     });
 }
 
+function bindMissingNodes(panel) {
+    const refresh = panel.querySelector('button');
+    const status = panel.querySelector('[role="status"]');
+    const table = panel.querySelector('.table-wrapper');
+    const body = table.querySelector('tbody');
+    const formatDate = value => new Date(value).toLocaleString('ru-RU');
+
+    async function load() {
+        if (refresh.disabled) return;
+        refresh.disabled = true;
+        status.textContent = 'Загрузка истории…';
+        table.hidden = true;
+        try {
+            const response = await fetch('/api/missing-nodes');
+            if (!response.ok) throw new Error('История недоступна');
+            const { events, mode, retention_hours } = await response.json();
+            if (mode === 'test') {
+                status.textContent = 'История собирается в режиме live.';
+                return;
+            }
+            if (events.length === 0) {
+                status.textContent = `За последние ${retention_hours} ч исчезновения не зафиксированы.`;
+                return;
+            }
+            const rows = document.createDocumentFragment();
+            for (const event of events) {
+                const row = rows.appendChild(document.createElement('tr'));
+                for (const value of [
+                    event.Node, event.Address, event.cluster, event.Datacenter,
+                    formatDate(event.last_seen_at), formatDate(event.missing_at),
+                    event.returned_at ? formatDate(event.returned_at) : 'Не обнаружен',
+                ]) {
+                    row.insertCell().textContent = value || '—';
+                }
+            }
+            body.replaceChildren(rows);
+            table.hidden = false;
+            status.textContent = 'Время указано в часовом поясе браузера. Исчезновение фиксируется при первой успешной проверке, в которой сервер отсутствует.';
+        } catch {
+            status.textContent = 'Не удалось загрузить историю исчезновений.';
+        } finally {
+            refresh.disabled = false;
+        }
+    }
+
+    panel.addEventListener('toggle', () => {
+        if (panel.open) load();
+    });
+    refresh.addEventListener('click', load);
+}
+
 async function renderServers() {
     const el = $('#view-servers');
     el.innerHTML = LOADER;
@@ -493,6 +544,24 @@ async function renderServers() {
 
     el.innerHTML = `
         <h2 class="page-title">Серверы <span id="serversCount" class="page-count"></span></h2>
+        <details class="missing-nodes">
+            <summary>Пропавшие серверы за 72 часа</summary>
+            <div class="filter-bar">
+                <span class="cell-muted" role="status"></span>
+                <button class="btn-export" type="button">Обновить</button>
+            </div>
+            <div class="table-wrapper" hidden>
+                <table class="data-table">
+                    <thead><tr>
+                        <th scope="col">Сервер</th><th scope="col">IP-адрес</th>
+                        <th scope="col">Кластер</th><th scope="col">ДЦ</th>
+                        <th scope="col">Последнее наблюдение</th><th scope="col">Обнаружено исчезновение</th>
+                        <th scope="col">Возврат обнаружен</th>
+                    </tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </details>
         <div class="filter-bar">
             <div class="filter-group">
                 <span class="filter-label">ИС</span>
@@ -563,6 +632,7 @@ async function renderServers() {
         </div>
         <div class="table-wrapper" id="serversContainer"></div>
     `;
+    bindMissingNodes(el.querySelector('.missing-nodes'));
     const ownerSelect = document.getElementById('filterOwner');
     owners.forEach(owner => ownerSelect.add(new Option(owner, owner)));
     const typeSelect = document.getElementById('filterServiceType');

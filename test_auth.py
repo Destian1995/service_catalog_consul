@@ -135,6 +135,7 @@ class PortalAccessTests(unittest.TestCase):
 
     def test_anonymous_gets_401_for_api_and_login_redirect_for_pages(self):
         self.assertEqual(self.client.get("/api/nodes").status_code, 401)
+        self.assertEqual(self.client.get("/api/missing-nodes").status_code, 401)
         self.assertEqual(self.client.get("/api/me").status_code, 401)
         for path, next_path in (("/", "/"), ("/admin", "/admin"), ("/deregistrations", "/deregistrations")):
             response = self.client.get(path)
@@ -145,6 +146,19 @@ class PortalAccessTests(unittest.TestCase):
         for path in ("/css/style.css", "/static/js/auth.js"):
             with self.client.get(path) as response:
                 self.assertEqual(response.status_code, 200)
+
+    def test_reader_can_view_live_disappearance_history(self):
+        login(self.client)
+        events = [
+            {"Node": "hidden", "Meta": {"system_name": "excluded"}},
+            {"Node": "visible", "Meta": {"system_name": "ERP"}},
+        ]
+        with patch.object(self.portal, "load_config", return_value={"mode": "live", "excluded_systems": ["excluded"]}), \
+                patch("node_history.missing_nodes", return_value=events):
+            response = self.client.get("/api/missing-nodes")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {"mode": "live", "retention_hours": 72, "events": [events[1]]})
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
 
     def test_reader_reads_but_cannot_change(self):
         login(self.client, admin=False)

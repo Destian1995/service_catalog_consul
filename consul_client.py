@@ -5,6 +5,7 @@ Adapts real Consul metadata to the internal format.
 Includes TTL cache + background warm-up thread.
 """
 
+import json
 import logging
 import time
 import threading
@@ -59,24 +60,25 @@ def _normalize_os(val):
 class ConsulClient:
     """Fetches data from one Consul datacenter."""
 
-    def __init__(self, host, token="", scheme="https", verify_ssl=True, dc_name=""):
+    def __init__(self, host, token="", scheme="https", verify_ssl=True, dc_name="", history_cluster=None):
         self.base_url = f"{scheme}://{host}"
         self.token = token
         self.verify = verify_ssl
         self.dc_name = dc_name
+        self.history_cluster = history_cluster
         self.headers = {}
         if token:
             self.headers["X-Consul-Token"] = token
         log.info(f"[DC:{dc_name}] init {self.base_url} token={'YES' if token else 'NO'} ssl={verify_ssl}")
 
-    def _get(self, path, params=None):
+    def _get(self, path, params=None, *, include_headers=False):
         url = f"{self.base_url}/v1{path}"
         try:
             r = requests.get(url, headers=self.headers, params=params,
                              verify=self.verify, timeout=DEFAULT_TIMEOUT)
             log.debug(f"[DC:{self.dc_name}] {path} -> {r.status_code} ({len(r.content)}b)")
             r.raise_for_status()
-            return r.json()
+            return (r.json(), r.headers) if include_headers else r.json()
         except requests.exceptions.SSLError as e:
             log.error(f"[DC:{self.dc_name}] SSL {url}: {e}")
         except requests.exceptions.ConnectionError as e:
@@ -136,8 +138,12 @@ class ConsulClient:
         return self._put("/catalog/deregister", payload)
 
     def get_nodes(self):
-        raw = self._get("/catalog/nodes")
-        if not raw:
+        checked_at = time.time()
+        response = self._get("/catalog/nodes", include_headers=True)
+        if response is None:
+            return []
+        raw, headers = response
+        if not isinstance(raw, list):
             return []
         nodes = []
         for n in raw:
@@ -166,6 +172,16 @@ class ConsulClient:
                 "_raw_meta": meta,
             })
         log.info(f"[DC:{self.dc_name}] {len(nodes)} nodes")
+        if (self.history_cluster is not None
+                and headers.get("X-Consul-Results-Filtered-By-ACLs", "").lower() != "true"
+                and all(isinstance(n["Node"], str) and n["Node"].strip() for n in nodes)):
+            from node_history import record_snapshot
+            cluster_id, cluster_name = self.history_cluster
+            source = json.dumps([cluster_id, self.base_url, self.dc_name])
+            try:
+                record_snapshot(source, cluster_name, nodes, checked_at)
+            except Exception:
+                log.exception("Node disappearance history unavailable")
         from node_registrations import observe_nodes
         try:
             return observe_nodes(nodes, f"{self.base_url}|{self.dc_name}")
@@ -232,6 +248,7 @@ class ConsulAggregator:
                     scheme=dc.get("scheme", "https"),
                     verify_ssl=dc.get("verify_ssl", True),
                     dc_name=dc.get("name", ""),
+                    history_cluster=(cluster_id, cluster.get("name") or cluster_id),
                 ))
         log.info(f"Aggregator: {len(self.clients)} DCs")
 
@@ -428,23 +445,22 @@ def start_cache_warmer(config_loader):
             return
         _warmer_started = True
 
-    def _warm():
+    def _warm(method):
         time.sleep(2)  # let app start
         while True:
             try:
                 cfg = config_loader()
                 if cfg.get("mode") == "live":
-                    log.info("[Warmer] Refreshing cache...")
                     t0 = time.monotonic()
                     agg = ConsulAggregator(cfg)
-                    agg.get_all_nodes()
-                    agg.get_all_services()
+                    getattr(agg, method)()
                     elapsed = time.monotonic() - t0
-                    log.info(f"[Warmer] Cache refreshed in {elapsed:.1f}s")
+                    log.info("[Warmer] %s refreshed in %.1fs", method, elapsed)
             except Exception as e:
                 log.error(f"[Warmer] Error: {e}")
             time.sleep(CACHE_TTL)
 
-    t = threading.Thread(target=_warm, daemon=True, name="cache-warmer")
-    t.start()
+    # A slow service scan must not delay collection of node snapshots.
+    for label, method in (("nodes", "get_all_nodes"), ("services", "get_all_services")):
+        threading.Thread(target=_warm, args=(method,), daemon=True, name=f"cache-warmer-{label}").start()
     log.info("[Warmer] Background cache warmer started")

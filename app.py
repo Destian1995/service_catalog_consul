@@ -246,6 +246,22 @@ def api_nodes():
     filters = {k: request.args.get(k) for k in ["dc", "env", "team", "owner", "system_name", "system_service_type", "search"] if request.args.get(k)}
     return jsonify(get_nodes(filters))
 
+
+@app.route("/api/missing-nodes")
+def api_missing_nodes():
+    from node_history import RETENTION_HOURS, missing_nodes
+
+    mode = get_mode()
+    try:
+        events = [] if mode == "test" else _exclude_systems(missing_nodes())
+    except Exception:
+        log.exception("Node disappearance history unavailable")
+        return jsonify(error="История исчезновений недоступна."), 503
+    response = jsonify(events=events, mode=mode, retention_hours=RETENTION_HOURS)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.route("/api/nodes/<node_name>")
 def api_node_detail(node_name):
     data = get_node_detail(node_name)
